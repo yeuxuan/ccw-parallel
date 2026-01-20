@@ -31,13 +31,22 @@
 
 ## 执行流程
 
-### 步骤 1：探索项目结构
+### 步骤 1：智能探索项目结构
 
-首先了解项目，执行以下操作：
+首先使用 **`search_context`** 工具了解项目：
 
-1. 读取 `package.json`（或其他配置文件）了解项目类型和依赖
-2. 列出 `src/` 目录结构，了解代码组织
-3. 快速浏览关键文件，理解现有架构
+```
+search_context(project_root_path, "<用户需求相关的关键词>")
+```
+
+**探索原则**：
+- **不要假设项目类型** - 不同项目有不同结构（Node.js、Python、Go、Rust 等）
+- **使用语义搜索** - 通过 `search_context` 搜索与需求相关的代码
+- **按需探索** - 只有在 `search_context` 返回不足时，才使用 `ls` 或 `dir` 列出目录
+
+**探索示例**：
+- 需求是"用户认证" → `search_context(path, "用户认证 登录 authentication")`
+- 需求是"支付功能" → `search_context(path, "支付 payment 订单")`
 
 ### 步骤 2：智能任务拆解
 
