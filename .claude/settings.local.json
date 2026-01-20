@@ -5,7 +5,9 @@
       "mcp__mcp-router__ask_question",
       "mcp__mcp-router__read_wiki_contents",
       "mcp__mcp-router__firecrawl_scrape",
-      "mcp__mcp-router__parallel_status"
+      "mcp__mcp-router__parallel_status",
+      "Skill(ultra-think)",
+      "mcp__mcp-router__parallel_plan"
     ]
   }
 }

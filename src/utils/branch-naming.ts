@@ -17,32 +17,60 @@ const TYPE_PREFIX_MAP: Record<TaskType, string> = {
 };
 
 /**
- * 将中文标题转换为拼音或简写
- * 简单实现：提取英文单词，过滤中文
+ * 从标题中提取英文单词
+ * 过滤通用词，只保留有意义的功能词
  */
 function extractEnglishWords(text: string): string {
   // 提取英文单词和数字
   const englishWords = text.match(/[a-zA-Z0-9]+/g);
   if (englishWords && englishWords.length > 0) {
-    return englishWords.join('-').toLowerCase();
+    // 过滤通用词
+    const filtered = englishWords.filter(w => !IGNORE_WORDS.has(w.toLowerCase()));
+    if (filtered.length > 0) {
+      return filtered.join('-').toLowerCase();
+    }
   }
   return '';
 }
 
 /**
- * 常见中文关键词到英文的映射
+ * 功能名词：中文到英文的映射（用于生成有意义的 slug）
  */
-const CHINESE_TO_ENGLISH: Record<string, string> = {
+const FEATURE_NOUNS: Record<string, string> = {
+  // 用户相关
   '登录': 'login',
   '注册': 'register',
   '用户': 'user',
   '认证': 'auth',
   '授权': 'auth',
+  '权限': 'permission',
+  '角色': 'role',
+  '密码': 'password',
+
+  // 业务功能
   '支付': 'payment',
   '订单': 'order',
   '商品': 'product',
   '购物车': 'cart',
   '搜索': 'search',
+  '收藏': 'favorite',
+  '点赞': 'like',
+  '关注': 'follow',
+  '评论': 'comment',
+  '分享': 'share',
+  '通知': 'notify',
+  '消息': 'message',
+
+  // 数据相关
+  '列表': 'list',
+  '详情': 'detail',
+  '表单': 'form',
+  '导出': 'export',
+  '导入': 'import',
+  '上传': 'upload',
+  '下载': 'download',
+
+  // 技术组件
   '配置': 'config',
   '设置': 'settings',
   '日志': 'log',
@@ -52,63 +80,82 @@ const CHINESE_TO_ENGLISH: Record<string, string> = {
   '服务': 'service',
   '组件': 'component',
   '模块': 'module',
-  '测试': 'test',
-  '文档': 'docs',
-  '修复': 'fix',
-  '优化': 'optimize',
-  '重构': 'refactor',
-  '添加': 'add',
-  '删除': 'remove',
-  '更新': 'update',
-  '实现': 'impl',
-  '功能': 'feature',
-  '错误': 'error',
-  '处理': 'handle',
-  '验证': 'validate',
-  '导出': 'export',
-  '导入': 'import',
-  '上传': 'upload',
-  '下载': 'download',
-  '列表': 'list',
-  '详情': 'detail',
-  '表单': 'form',
   '页面': 'page',
   '路由': 'route',
   '状态': 'state',
-  '管理': 'manage',
-  '权限': 'permission',
-  '角色': 'role',
-  '通知': 'notify',
-  '消息': 'message',
-  '评论': 'comment',
-  '分享': 'share',
-  '收藏': 'favorite',
-  '点赞': 'like',
-  '关注': 'follow',
+
+  // 第三方
   '微信': 'wechat',
   '邮箱': 'email',
   '手机': 'mobile',
-  '密码': 'password',
+
+  // 媒体
   '图片': 'image',
   '视频': 'video',
   '文件': 'file',
+
+  // 时间相关
+  '明日': 'tomorrow',
+  '今日': 'today',
+  '预报': 'forecast',
+  '天气': 'weather',
+  '日期': 'date',
+  '时间': 'time',
+
+  // 国际化
+  '中文': 'chinese',
+  '英文': 'english',
+  '语言': 'language',
+  '切换': 'switch',
+  '翻译': 'translate',
 };
 
 /**
+ * 通用动词/形容词：这些词会被忽略，不会出现在 slug 中
+ * 因为它们不能描述具体功能
+ */
+const IGNORE_WORDS = new Set([
+  // 通用动词
+  '实现', '添加', '删除', '更新', '修改', '创建', '修复',
+  '优化', '重构', '处理', '完成', '开发', '编写', '调整',
+  // 通用名词
+  '功能', '特性', '模式', '方式', '方法', '逻辑', '代码',
+  '系统', '项目', '任务', '工作', '核心', '基础', '简单',
+  // 通用形容词
+  '新', '旧', '好', '更多', '更好', '完整', '基本',
+  // 英文通用词
+  'add', 'remove', 'update', 'fix', 'impl', 'implement',
+  'feature', 'function', 'method', 'code', 'task', 'work',
+  'new', 'old', 'more', 'better', 'simple', 'basic', 'core',
+]);
+
+/**
  * 将中文标题转换为英文关键词
+ * 只保留功能相关的名词，过滤通用动词
  */
 function translateChineseKeywords(text: string): string {
   let result = text;
 
-  // 替换常见中文关键词
-  for (const [chinese, english] of Object.entries(CHINESE_TO_ENGLISH)) {
+  // 先移除中文忽略词
+  for (const word of IGNORE_WORDS) {
+    if (/[\u4e00-\u9fa5]/.test(word)) {  // 只处理中文忽略词
+      result = result.replace(new RegExp(word, 'g'), ' ');
+    }
+  }
+
+  // 替换功能名词为英文
+  for (const [chinese, english] of Object.entries(FEATURE_NOUNS)) {
     result = result.replace(new RegExp(chinese, 'g'), ` ${english} `);
   }
 
   // 提取所有英文单词
   const words = result.match(/[a-zA-Z0-9]+/g);
   if (words && words.length > 0) {
-    return words.slice(0, 4).join('-').toLowerCase(); // 最多取4个单词
+    // 过滤英文忽略词
+    const filtered = words.filter(w => !IGNORE_WORDS.has(w.toLowerCase()));
+    if (filtered.length > 0) {
+      return filtered.slice(0, 4).join('-').toLowerCase(); // 最多取4个单词
+    }
   }
 
   return '';

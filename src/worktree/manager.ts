@@ -189,6 +189,53 @@ export async function createWorktreesForTasks(
 }
 
 /**
+ * 延迟等待
+ */
+function sleep(ms: number): Promise<void> {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+/**
+ * 带重试的目录删除（处理 Windows EBUSY 问题）
+ * @param dirPath 要删除的目录路径
+ * @param maxRetries 最大重试次数
+ * @param retryDelay 重试间隔（毫秒）
+ */
+async function removeDirectoryWithRetry(
+  dirPath: string,
+  maxRetries = 5,
+  retryDelay = 500
+): Promise<boolean> {
+  for (let attempt = 1; attempt <= maxRetries; attempt++) {
+    try {
+      await fs.rm(dirPath, { recursive: true, force: true });
+      return true;
+    } catch (err: unknown) {
+      const error = err as NodeJS.ErrnoException;
+      // EBUSY: 资源忙（Windows 文件锁）
+      // EPERM: 权限问题（可能也是文件锁导致）
+      // ENOTEMPTY: 目录非空（子目录可能被锁）
+      if (error.code === 'EBUSY' || error.code === 'EPERM' || error.code === 'ENOTEMPTY') {
+        if (attempt < maxRetries) {
+          logger.debug(`Directory busy, retry ${attempt}/${maxRetries}: ${dirPath}`);
+          await sleep(retryDelay * attempt); // 递增延迟
+        } else {
+          logger.warn(`Failed to remove directory after ${maxRetries} retries: ${dirPath}`);
+          return false;
+        }
+      } else if (error.code === 'ENOENT') {
+        // 目录不存在，视为成功
+        return true;
+      } else {
+        logger.warn(`Unexpected error removing directory: ${error.message}`);
+        return false;
+      }
+    }
+  }
+  return false;
+}
+
+/**
  * 删除单个 worktree
  */
 export async function removeWorktree(
@@ -203,6 +250,8 @@ export async function removeWorktree(
     // 检查 worktree 是否存在
     if (!(await git.worktreeExists(worktreePath, { cwd: projectRoot }))) {
       logger.debug(`Worktree does not exist: ${worktreePath}`);
+      // 但目录可能残留，尝试清理
+      await removeDirectoryWithRetry(worktreePath);
       logger.timeEnd(`worktree-remove-${path.basename(worktreePath)}`);
       return;
     }
@@ -213,15 +262,15 @@ export async function removeWorktree(
   } catch (error) {
     logger.warn(`Failed to remove worktree ${worktreePath}:`, error);
     if (force) {
-      // 强制删除目录
-      logger.debug('Attempting force delete of worktree directory');
-      try {
-        await fs.rm(worktreePath, { recursive: true, force: true });
-        await git.pruneWorktrees({ cwd: projectRoot });
+      // 强制删除目录（带重试）
+      logger.debug('Attempting force delete of worktree directory with retry');
+      const removed = await removeDirectoryWithRetry(worktreePath);
+      if (removed) {
         logger.debug('Force delete successful');
-      } catch (forceError) {
-        logger.error('Force delete failed:', forceError);
+      } else {
+        logger.error('Force delete failed after retries');
       }
+      await git.pruneWorktrees({ cwd: projectRoot });
     }
     logger.timeEnd(`worktree-remove-${path.basename(worktreePath)}`);
   }
@@ -298,12 +347,26 @@ export async function cleanupWorktreesDirectory(
       await fs.rmdir(worktreesBase);
       logger.debug(`Removed empty worktrees directory: ${worktreesBase}`);
     } else if (force) {
-      // 强制删除非空目录
-      await fs.rm(worktreesBase, { recursive: true, force: true });
-      logger.debug(`Force removed worktrees directory: ${worktreesBase}`);
+      // 先尝试逐个删除子目录（更容易定位问题）
+      for (const entry of entries) {
+        const entryPath = path.join(worktreesBase, entry);
+        const removed = await removeDirectoryWithRetry(entryPath);
+        if (removed) {
+          logger.debug(`Removed worktree subdirectory: ${entryPath}`);
+        }
+      }
+      // 最后删除父目录
+      const removed = await removeDirectoryWithRetry(worktreesBase);
+      if (removed) {
+        logger.debug(`Removed worktrees directory: ${worktreesBase}`);
+      }
     }
-  } catch {
-    // 目录不存在，忽略
+  } catch (err: unknown) {
+    const error = err as NodeJS.ErrnoException;
+    if (error.code !== 'ENOENT') {
+      logger.warn(`Failed to cleanup worktrees directory: ${error.message}`);
+    }
+    // ENOENT: 目录不存在，忽略
   }
 }
 

@@ -1,15 +1,18 @@
 #!/usr/bin/env node
 
 /**
- * 安装 ccw-parallel Codex custom prompts (slash commands)
+ * 安装 ccw-parallel Codex custom prompts 到全局目录
  *
  * 用法:
- *   node scripts/install-codex-commands.js [--global] [--project <path>]
+ *   node scripts/install-codex-commands.js
  *
- * Codex 使用 ~/.codex/prompts/ 目录存放自定义 prompts
- * 调用方式: /prompts:<prompt-name>
+ * 说明:
+ *   - 项目级命令已内置在 .codex/prompts/ 目录，无需安装
+ *   - 此脚本仅用于全局安装，使命令在所有项目中可用
+ *   - Codex 使用 ~/.codex/prompts/ 目录存放自定义 prompts
+ *   - 调用方式: /prompts:parallel-done, /prompts:parallel-status
  *
- * 参考: https://github.com/openai/codex
+ * 参考: https://developers.openai.com/codex/guides/slash-commands
  */
 
 import fs from 'fs/promises';
@@ -18,7 +21,7 @@ import os from 'os';
 import { fileURLToPath } from 'url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const COMMANDS_SOURCE = path.join(__dirname, '..', 'commands', 'codex');
+const COMMANDS_SOURCE = path.join(__dirname, '..', '.codex', 'prompts');
 
 async function copyCommands(targetDir) {
   await fs.mkdir(targetDir, { recursive: true });
@@ -37,36 +40,18 @@ async function copyCommands(targetDir) {
 }
 
 async function main() {
-  const args = process.argv.slice(2);
+  const homeDir = os.homedir();
+  const targetDir = path.join(homeDir, '.codex', 'prompts');
 
-  let targetDir;
-
-  if (args.includes('--global')) {
-    const homeDir = os.homedir();
-    targetDir = path.join(homeDir, '.codex', 'prompts');
-    console.log('Installing to global Codex config...');
-  } else if (args.includes('--project')) {
-    const projectIndex = args.indexOf('--project');
-    const projectPath = args[projectIndex + 1];
-    if (!projectPath) {
-      console.error('Error: --project requires a path argument');
-      process.exit(1);
-    }
-    targetDir = path.join(projectPath, '.codex', 'prompts');
-    console.log(`Installing to project: ${projectPath}`);
-  } else {
-    targetDir = path.join(process.cwd(), '.codex', 'prompts');
-    console.log('Installing to current directory...');
-  }
-
+  console.log('Installing ccw-parallel Codex commands globally...');
   console.log(`Target: ${targetDir}\n`);
 
   try {
     await copyCommands(targetDir);
     console.log('\n✓ Installation complete!');
     console.log('\nAvailable Codex custom prompts:');
-    console.log('  /prompts:done <task_id>   - Mark a task as completed');
-    console.log('  /prompts:status           - Check parallel tasks status');
+    console.log('  /prompts:parallel-done <task_id>   - Mark a task as completed');
+    console.log('  /prompts:parallel-status           - Check parallel tasks status');
     console.log('\nNote: Restart Codex to load the new prompts.');
   } catch (error) {
     console.error('Installation failed:', error.message);
