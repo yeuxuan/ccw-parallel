@@ -1,0 +1,41 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+
+# Session and worktree data
+.ccw-parallel/
+.parallel/
+.worktrees/
+
+# Temporary files
+*.log
+nul
+_run_agent.bat
+TASK_PROMPT.md
+
+# Lock files (keep one)
+pnpm-lock.yaml
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Environment
+.env
+.env.local
+.env.*.local
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Test coverage
+coverage/
+
+# Debug
+*.debug.log
+npm-debug.log*
