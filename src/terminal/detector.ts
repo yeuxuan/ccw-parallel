@@ -2,12 +2,13 @@
  * 终端类型检测
  */
 
-import { commandExists } from '../utils/shell.js';
+import { commandExists, getWtExePath, getPowerShellPath } from '../utils/shell.js';
 import { logger } from '../utils/logger.js';
 import type { TerminalType, TerminalCapabilities } from '../types/terminal.js';
 
 /**
  * 检测当前终端类型
+ * 优先返回支持 tab 功能的终端类型
  */
 export async function detectTerminalType(): Promise<TerminalType> {
   const platform = process.platform;
@@ -18,17 +19,23 @@ export async function detectTerminalType(): Promise<TerminalType> {
   const tmux = process.env.TMUX;
   const weztermPane = process.env.WEZTERM_PANE;
 
-  // Windows Terminal
-  if (wtSession || (platform === 'win32' && await commandExists('wt.exe'))) {
+  // Windows Terminal（优先，因为支持 tab）
+  if (wtSession) {
     return 'windows-terminal';
   }
+  if (platform === 'win32') {
+    const wtPath = await getWtExePath();
+    if (wtPath) {
+      return 'windows-terminal';
+    }
+  }
 
-  // WezTerm
+  // WezTerm（支持 tab）
   if (weztermPane || await commandExists('wezterm')) {
     return 'wezterm';
   }
 
-  // iTerm2 (macOS)
+  // iTerm2 (macOS，支持 tab)
   if (termProgram === 'iTerm.app' || (platform === 'darwin' && await commandExists('osascript'))) {
     const hasIterm = await commandExists('osascript');
     if (hasIterm) {
@@ -36,24 +43,26 @@ export async function detectTerminalType(): Promise<TerminalType> {
     }
   }
 
-  // Tmux
+  // Tmux（支持 window/tab）
   if (tmux || await commandExists('tmux')) {
     return 'tmux';
   }
 
-  // GNOME Terminal (Linux)
+  // GNOME Terminal (Linux，支持 tab)
   if (platform === 'linux' && await commandExists('gnome-terminal')) {
     return 'gnome-terminal';
   }
 
-  // Konsole (KDE)
+  // Konsole (KDE，支持 tab)
   if (platform === 'linux' && await commandExists('konsole')) {
     return 'konsole';
   }
 
-  // Windows CMD/PowerShell
+  // Windows: 降级到不支持 tab 的终端
+  // 注意：Windows Terminal 已在前面检测过了
   if (platform === 'win32') {
-    if (await commandExists('pwsh') || await commandExists('powershell')) {
+    const psPath = await getPowerShellPath();
+    if (psPath) {
       return 'powershell';
     }
     return 'cmd';
@@ -143,13 +152,15 @@ export async function detectAvailableTerminals(): Promise<TerminalType[]> {
   const available: TerminalType[] = [];
 
   if (platform === 'win32') {
-    if (await commandExists('wt.exe')) {
+    const wtPath = await getWtExePath();
+    if (wtPath) {
       available.push('windows-terminal');
     }
     if (await commandExists('wezterm')) {
       available.push('wezterm');
     }
-    if (await commandExists('pwsh') || await commandExists('powershell')) {
+    const psPath = await getPowerShellPath();
+    if (psPath) {
       available.push('powershell');
     }
     available.push('cmd');

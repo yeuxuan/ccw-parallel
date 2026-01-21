@@ -2,7 +2,7 @@
  * Tmux 适配器
  */
 
-import { runCommand } from '../utils/shell.js';
+import { runCommand, getTmuxPath } from '../utils/shell.js';
 import { logger } from '../utils/logger.js';
 import type {
   TerminalAdapter,
@@ -10,6 +10,16 @@ import type {
   TerminalLaunchOptions,
   TerminalLaunchResult,
 } from '../types/terminal.js';
+
+// 缓存 tmux 路径
+let cachedTmuxPath: string | undefined | null = null;
+
+async function getTmuxCmd(): Promise<string | undefined> {
+  if (cachedTmuxPath === null) {
+    cachedTmuxPath = await getTmuxPath();
+  }
+  return cachedTmuxPath;
+}
 
 export class TmuxAdapter implements TerminalAdapter {
   type = 'tmux' as const;
@@ -21,8 +31,8 @@ export class TmuxAdapter implements TerminalAdapter {
     }
 
     // 检查 tmux 是否可用
-    const result = await runCommand('which tmux', { silent: true });
-    return result.success;
+    const tmuxPath = await getTmuxCmd();
+    return !!tmuxPath;
   }
 
   getCapabilities(): TerminalCapabilities {
@@ -39,6 +49,11 @@ export class TmuxAdapter implements TerminalAdapter {
     const { title, cwd, command } = options;
 
     try {
+      const tmuxCmd = await getTmuxCmd();
+      if (!tmuxCmd) {
+        throw new Error('tmux not found');
+      }
+
       // 检查是否在 tmux 会话中
       const inTmux = !!process.env.TMUX;
 
@@ -47,7 +62,7 @@ export class TmuxAdapter implements TerminalAdapter {
         // 使用单引号包裹命令，避免 $(...) 在当前 shell 展开
         const escapedCommand = command.replace(/'/g, "'\\''");
         const result = await runCommand(
-          `tmux new-window -n "${title}" -c "${cwd}" '${escapedCommand}'`,
+          `"${tmuxCmd}" new-window -n "${title}" -c "${cwd}" '${escapedCommand}'`,
           { silent: true }
         );
 
@@ -60,7 +75,7 @@ export class TmuxAdapter implements TerminalAdapter {
         const escapedCommand = command.replace(/'/g, "'\\''");
         const sessionName = `ccw-${Date.now()}`;
         const result = await runCommand(
-          `tmux new-session -d -s "${sessionName}" -n "${title}" -c "${cwd}" '${escapedCommand}'`,
+          `"${tmuxCmd}" new-session -d -s "${sessionName}" -n "${title}" -c "${cwd}" '${escapedCommand}'`,
           { silent: true }
         );
 
@@ -98,11 +113,14 @@ export async function createWindow(
   sessionName?: string
 ): Promise<boolean> {
   try {
+    const tmuxCmd = await getTmuxCmd();
+    if (!tmuxCmd) return false;
+
     const session = sessionName || '';
     const targetFlag = session ? `-t "${session}"` : '';
 
     const result = await runCommand(
-      `tmux new-window ${targetFlag} -n "${title}" -c "${cwd}" "${command}"`,
+      `"${tmuxCmd}" new-window ${targetFlag} -n "${title}" -c "${cwd}" "${command}"`,
       { silent: true }
     );
 
@@ -122,8 +140,11 @@ export async function createSession(
   command: string
 ): Promise<boolean> {
   try {
+    const tmuxCmd = await getTmuxCmd();
+    if (!tmuxCmd) return false;
+
     const result = await runCommand(
-      `tmux new-session -d -s "${sessionName}" -n "${title}" -c "${cwd}" "${command}"`,
+      `"${tmuxCmd}" new-session -d -s "${sessionName}" -n "${title}" -c "${cwd}" "${command}"`,
       { silent: true }
     );
 
@@ -142,10 +163,13 @@ export async function splitPane(
   command: string
 ): Promise<boolean> {
   try {
+    const tmuxCmd = await getTmuxCmd();
+    if (!tmuxCmd) return false;
+
     const splitFlag = direction === 'horizontal' ? '-h' : '-v';
 
     const result = await runCommand(
-      `tmux split-window ${splitFlag} -c "${cwd}" "${command}"`,
+      `"${tmuxCmd}" split-window ${splitFlag} -c "${cwd}" "${command}"`,
       { silent: true }
     );
 
@@ -160,7 +184,10 @@ export async function splitPane(
  */
 export async function listSessions(): Promise<string[]> {
   try {
-    const result = await runCommand('tmux list-sessions -F "#{session_name}"', {
+    const tmuxCmd = await getTmuxCmd();
+    if (!tmuxCmd) return [];
+
+    const result = await runCommand(`"${tmuxCmd}" list-sessions -F "#{session_name}"`, {
       silent: true,
     });
 
@@ -179,7 +206,10 @@ export async function listSessions(): Promise<string[]> {
  */
 export async function switchSession(sessionName: string): Promise<boolean> {
   try {
-    const result = await runCommand(`tmux switch-client -t "${sessionName}"`, {
+    const tmuxCmd = await getTmuxCmd();
+    if (!tmuxCmd) return false;
+
+    const result = await runCommand(`"${tmuxCmd}" switch-client -t "${sessionName}"`, {
       silent: true,
     });
 
@@ -194,7 +224,10 @@ export async function switchSession(sessionName: string): Promise<boolean> {
  */
 export async function killSession(sessionName: string): Promise<boolean> {
   try {
-    const result = await runCommand(`tmux kill-session -t "${sessionName}"`, {
+    const tmuxCmd = await getTmuxCmd();
+    if (!tmuxCmd) return false;
+
+    const result = await runCommand(`"${tmuxCmd}" kill-session -t "${sessionName}"`, {
       silent: true,
     });
 

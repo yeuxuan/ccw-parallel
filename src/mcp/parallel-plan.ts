@@ -41,10 +41,25 @@ export const parallelPlanToolDefinition: MCPToolDefinition = {
 };
 
 export async function parallelPlan(input: ParallelPlanInput): Promise<ParallelPlanOutput> {
-  const { requirement, project_root, max_tasks = 5, prefer_agents, use_smart_planner = true } = input;
+  const { requirement, project_root, max_tasks = 5, prefer_agents: rawPreferAgents, use_smart_planner = true } = input;
 
   logger.setContext({ component: 'parallel-plan' });
   logger.time('parallel-plan-total');
+
+  // 解析 prefer_agents 参数（可能是 JSON 字符串或已解析的数组）
+  let prefer_agents: ('codex' | 'claude')[] | undefined;
+  if (typeof rawPreferAgents === 'string') {
+    try {
+      prefer_agents = JSON.parse(rawPreferAgents);
+      logger.debug('Parsed prefer_agents from JSON string');
+    } catch {
+      logger.warn('Failed to parse prefer_agents, ignoring');
+      prefer_agents = undefined;
+    }
+  } else if (Array.isArray(rawPreferAgents)) {
+    prefer_agents = rawPreferAgents as ('codex' | 'claude')[];
+  }
+
   logger.debug('parallelPlan called', {
     requirementLength: requirement?.length || 0,
     projectRoot: project_root,

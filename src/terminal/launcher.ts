@@ -9,7 +9,7 @@ import { WindowsTerminalAdapter } from './windows-terminal.js';
 import { ITerm2Adapter } from './iterm2.js';
 import { TmuxAdapter } from './tmux.js';
 import { WezTermAdapter } from './wezterm.js';
-import { runCommand } from '../utils/shell.js';
+import { runCommand, getWtExePath } from '../utils/shell.js';
 import { logger } from '../utils/logger.js';
 import type {
   TerminalType,
@@ -135,41 +135,8 @@ export function buildAgentCommand(
 }
 
 /**
- * 转义 Windows bat 文件中的特殊字符
- * 特殊字符: & | < > ^ % ! 等需要用 ^ 转义
- */
-function escapeBatPath(p: string): string {
-  // 在 bat 文件中，路径用双引号包裹时，大部分特殊字符不需要转义
-  // 但 % 需要转义为 %%
-  return p.replace(/%/g, '%%');
-}
-
-/**
- * 为 Windows 创建临时启动脚本
- * 使用临时 bat 文件避免命令行引号嵌套问题
- */
-export function createWindowsLauncherScript(
-  cmdResult: AgentCommandResult
-): string {
-  const scriptPath = path.join(cmdResult.worktreePath, '_run_agent.bat');
-  const escapedPath = escapeBatPath(cmdResult.worktreePath);
-  const scriptContent = `@echo off
-cd /d "${escapedPath}"
-${cmdResult.windowsCmd}
-`;
-  logger.debug('Creating Windows launcher script', {
-    scriptPath,
-    escapedPath,
-    agent: cmdResult.agent,
-    taskId: cmdResult.taskId,
-  });
-  logger.trace('Launcher script content', { scriptContent });
-  fs.writeFileSync(scriptPath, scriptContent, 'utf-8');
-  return scriptPath;
-}
-
-/**
- * 清理 Windows 启动脚本
+ * 清理 Windows 启动脚本（兼容旧版本会话）
+ * @deprecated 新版本不再生成 bat 脚本，保留此函数用于清理旧会话
  */
 export function cleanupWindowsLauncherScript(worktreePath: string): void {
   const scriptPath = path.join(worktreePath, '_run_agent.bat');
@@ -236,7 +203,8 @@ export async function launchTerminal(
 }
 
 /**
- * 降级启动方式（使用 start 命令）
+ * 降级启动方式
+ * 优先尝试使用 Windows Terminal 在当前窗口打开新 tab
  */
 async function launchFallback(
   options: TerminalLaunchOptions
@@ -247,13 +215,46 @@ async function launchFallback(
     const platform = process.platform;
 
     if (platform === 'win32') {
-      // Windows: 使用 cmd 启动
-      // 命令已经是 Windows 格式（如 "call _run_agent.bat"）
-      // 注意：start 命令第一个带引号的参数被视为窗口标题
-      // 路径和命令需要正确转义
-      const escapedCwd = cwd.replace(/"/g, '""');
+      // Windows: 优先尝试使用 Windows Terminal 打开 tab
+      const wtPath = await getWtExePath();
+
+      if (wtPath) {
+        const escapedTitle = title.replace(/"/g, '\\"');
+        const escapedCwd = cwd.replace(/"/g, '\\"');
+
+        // 尝试 Windows Terminal（在当前窗口打开 tab）
+        // 注意：不在 command 外层加引号，避免与 command 内部的引号冲突
+        const wtResult = await runCommand(
+          `"${wtPath}" -w 0 new-tab --title "${escapedTitle}" -d "${escapedCwd}" cmd /k ${command}`,
+          { silent: true }
+        );
+
+        if (wtResult.success) {
+          return {
+            success: true,
+            terminal_type: 'windows-terminal',
+          };
+        }
+
+        // wt.exe -w 0 失败，尝试 -w last
+        const wtLastResult = await runCommand(
+          `"${wtPath}" -w last new-tab --title "${escapedTitle}" -d "${escapedCwd}" cmd /k ${command}`,
+          { silent: true }
+        );
+
+        if (wtLastResult.success) {
+          return {
+            success: true,
+            terminal_type: 'windows-terminal',
+          };
+        }
+      }
+
+      // Windows Terminal 不可用，降级到 start 命令（会打开新窗口）
+      logger.warn('Windows Terminal not available, falling back to start command (new window)');
+      const escapedCwdForStart = cwd.replace(/"/g, '""');
       const result = await runCommand(
-        `start "${title}" cmd /k "cd /d ""${escapedCwd}"" && ${command}"`,
+        `start "${title}" cmd /k "cd /d ""${escapedCwdForStart}"" && ${command}"`,
         { silent: true }
       );
 
@@ -268,9 +269,11 @@ async function launchFallback(
 
       for (const term of terminals) {
         const checkResult = await runCommand(`which ${term}`, { silent: true });
-        if (checkResult.success) {
+        if (checkResult.success && checkResult.stdout.trim()) {
+          // 使用 which 返回的完整路径
+          const termPath = checkResult.stdout.trim();
           const result = await runCommand(
-            `${term} -e "cd ${cwd} && ${command}"`,
+            `"${termPath}" -e "cd ${cwd} && ${command}"`,
             { silent: true }
           );
 
@@ -334,14 +337,11 @@ export async function launchTerminalsForTasks(
     let options: TerminalLaunchOptions;
 
     if (isWindows) {
-      // Windows: 创建临时 bat 文件，使用 cmd 执行
-      const scriptPath = createWindowsLauncherScript(cmdResult);
-      logger.debug(`Created launcher script: ${scriptPath}`);
-
+      // Windows: 直接使用 cmd 执行命令（不再生成 bat 脚本）
       options = {
         title: `[${task.id}] ${task.title}`,
         cwd: cmdResult.worktreePath,
-        command: 'call _run_agent.bat',
+        command: cmdResult.windowsCmd,
         shell: 'cmd',
       };
     } else {
@@ -436,13 +436,11 @@ export async function launchTerminalForTask(
   let options: TerminalLaunchOptions;
 
   if (isWindows) {
-    const scriptPath = createWindowsLauncherScript(cmdResult);
-    logger.debug(`Created launcher script: ${scriptPath}`);
-
+    // Windows: 直接使用 cmd 执行命令（不再生成 bat 脚本）
     options = {
       title: `[${task.id}] ${task.title}`,
       cwd: cmdResult.worktreePath,
-      command: 'call _run_agent.bat',
+      command: cmdResult.windowsCmd,
       shell: 'cmd',
     };
   } else {

@@ -5,11 +5,12 @@
 import type { TaskDefinition, PlanResult, LaunchResult, StatusResult, MergeResult, CleanupResult, LaunchMode } from './task.js';
 
 // MCP Tool 输入参数类型
+// 注意：MCP 可能传递 JSON 字符串而非已解析的数组，需要在处理函数中进行解析
 export interface ParallelPlanInput {
   requirement: string;
   project_root?: string;  // 项目根目录路径（CLI 可省略，MCP 调用时必须指定）
   max_tasks?: number;
-  prefer_agents?: ('codex' | 'claude')[];
+  prefer_agents?: ('codex' | 'claude')[] | string;  // 可能是 JSON 字符串
   use_smart_planner?: boolean; // 是否使用智能任务拆解（基于代码结构分析，默认 true）
 }
 
@@ -34,7 +35,7 @@ export interface AgentLaunchConfig {
 }
 
 export interface ParallelLaunchInput {
-  tasks?: TaskDefinition[];
+  tasks?: TaskDefinition[] | string;  // 可能是 JSON 字符串
   project_root?: string;     // 项目根目录路径
   session_id?: string;
   self_task_id?: string;     // 仅在 participant 模式下有效

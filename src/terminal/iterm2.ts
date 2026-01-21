@@ -2,7 +2,7 @@
  * iTerm2 适配器 (macOS)
  */
 
-import { runCommand } from '../utils/shell.js';
+import { runCommand, getOsascriptPath } from '../utils/shell.js';
 import { logger } from '../utils/logger.js';
 import type {
   TerminalAdapter,
@@ -10,6 +10,16 @@ import type {
   TerminalLaunchOptions,
   TerminalLaunchResult,
 } from '../types/terminal.js';
+
+// 缓存 osascript 路径
+let cachedOsascriptPath: string | undefined | null = null;
+
+async function getOsascriptCmd(): Promise<string | undefined> {
+  if (cachedOsascriptPath === null) {
+    cachedOsascriptPath = await getOsascriptPath();
+  }
+  return cachedOsascriptPath;
+}
 
 export class ITerm2Adapter implements TerminalAdapter {
   type = 'iterm2' as const;
@@ -26,8 +36,11 @@ export class ITerm2Adapter implements TerminalAdapter {
     }
 
     // 检查 iTerm2 是否安装
+    const osascriptCmd = await getOsascriptCmd();
+    if (!osascriptCmd) return false;
+
     const result = await runCommand(
-      'osascript -e \'application "iTerm" exists\'',
+      `"${osascriptCmd}" -e 'application "iTerm" exists'`,
       { silent: true }
     );
     return result.stdout.trim() === 'true';
@@ -47,6 +60,11 @@ export class ITerm2Adapter implements TerminalAdapter {
     const { title, cwd, command } = options;
 
     try {
+      const osascriptCmd = await getOsascriptCmd();
+      if (!osascriptCmd) {
+        throw new Error('osascript not found');
+      }
+
       // 使用 AppleScript 控制 iTerm2
       const escapedCommand = command.replace(/"/g, '\\"').replace(/'/g, "'\\''");
       const escapedCwd = cwd.replace(/"/g, '\\"');
@@ -66,7 +84,7 @@ export class ITerm2Adapter implements TerminalAdapter {
       `;
 
       const result = await runCommand(
-        `osascript -e '${appleScript.replace(/'/g, "'\\''")}'`,
+        `"${osascriptCmd}" -e '${appleScript.replace(/'/g, "'\\''")}'`,
         { silent: true }
       );
 
@@ -113,6 +131,9 @@ export async function openNewWindow(
   command: string
 ): Promise<boolean> {
   try {
+    const osascriptCmd = await getOsascriptCmd();
+    if (!osascriptCmd) return false;
+
     const escapedCommand = command.replace(/"/g, '\\"').replace(/'/g, "'\\''");
     const escapedCwd = cwd.replace(/"/g, '\\"');
     const escapedTitle = title.replace(/"/g, '\\"');
@@ -131,7 +152,7 @@ export async function openNewWindow(
     `;
 
     const result = await runCommand(
-      `osascript -e '${appleScript.replace(/'/g, "'\\''")}'`,
+      `"${osascriptCmd}" -e '${appleScript.replace(/'/g, "'\\''")}'`,
       { silent: true }
     );
 
@@ -151,6 +172,9 @@ export async function splitPane(
   command: string
 ): Promise<boolean> {
   try {
+    const osascriptCmd = await getOsascriptCmd();
+    if (!osascriptCmd) return false;
+
     const escapedCommand = command.replace(/"/g, '\\"').replace(/'/g, "'\\''");
     const escapedCwd = cwd.replace(/"/g, '\\"');
     const escapedTitle = title.replace(/"/g, '\\"');
@@ -172,7 +196,7 @@ export async function splitPane(
     `;
 
     const result = await runCommand(
-      `osascript -e '${appleScript.replace(/'/g, "'\\''")}'`,
+      `"${osascriptCmd}" -e '${appleScript.replace(/'/g, "'\\''")}'`,
       { silent: true }
     );
 

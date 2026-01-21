@@ -2,7 +2,7 @@
  * WezTerm 适配器 (跨平台)
  */
 
-import { runCommand } from '../utils/shell.js';
+import { runCommand, getWezTermPath } from '../utils/shell.js';
 import { logger } from '../utils/logger.js';
 import type {
   TerminalAdapter,
@@ -10,6 +10,16 @@ import type {
   TerminalLaunchOptions,
   TerminalLaunchResult,
 } from '../types/terminal.js';
+
+// 缓存 wezterm 路径
+let cachedWezTermPath: string | undefined | null = null;
+
+async function getWezTermCmd(): Promise<string | undefined> {
+  if (cachedWezTermPath === null) {
+    cachedWezTermPath = await getWezTermPath();
+  }
+  return cachedWezTermPath;
+}
 
 export class WezTermAdapter implements TerminalAdapter {
   type = 'wezterm' as const;
@@ -21,9 +31,8 @@ export class WezTermAdapter implements TerminalAdapter {
     }
 
     // 检查 wezterm 是否可用
-    const checkCmd = process.platform === 'win32' ? 'where wezterm' : 'which wezterm';
-    const result = await runCommand(checkCmd, { silent: true });
-    return result.success;
+    const weztermPath = await getWezTermCmd();
+    return !!weztermPath;
   }
 
   getCapabilities(): TerminalCapabilities {
@@ -40,6 +49,11 @@ export class WezTermAdapter implements TerminalAdapter {
     const { title, cwd, command } = options;
 
     try {
+      const weztermCmd = await getWezTermCmd();
+      if (!weztermCmd) {
+        throw new Error('WezTerm not found');
+      }
+
       // WezTerm CLI 命令
       // wezterm cli spawn --new-window --cwd <dir> -- <command>
       const escapedCwd = cwd.replace(/"/g, '\\"');
@@ -48,14 +62,14 @@ export class WezTermAdapter implements TerminalAdapter {
 
       // 尝试在新标签页中启动
       let result = await runCommand(
-        `wezterm cli spawn --cwd "${escapedCwd}" -- ${wrappedCommand}`,
+        `"${weztermCmd}" cli spawn --cwd "${escapedCwd}" -- ${wrappedCommand}`,
         { silent: true }
       );
 
       if (!result.success) {
         // 如果不在 WezTerm 中，尝试启动新实例
         result = await runCommand(
-          `wezterm start --cwd "${escapedCwd}" -- ${wrappedCommand}`,
+          `"${weztermCmd}" start --cwd "${escapedCwd}" -- ${wrappedCommand}`,
           { silent: true }
         );
       }
@@ -69,7 +83,7 @@ export class WezTermAdapter implements TerminalAdapter {
       if (result.stdout) {
         const paneId = result.stdout.trim();
         await runCommand(
-          `wezterm cli set-tab-title --pane-id ${paneId} "${title}"`,
+          `"${weztermCmd}" cli set-tab-title --pane-id ${paneId} "${title}"`,
           { silent: true }
         );
       }
@@ -100,8 +114,11 @@ export async function spawnTab(
   command: string
 ): Promise<string | null> {
   try {
+    const weztermCmd = await getWezTermCmd();
+    if (!weztermCmd) return null;
+
     const result = await runCommand(
-      `wezterm cli spawn --cwd "${cwd}" -- ${command}`,
+      `"${weztermCmd}" cli spawn --cwd "${cwd}" -- ${command}`,
       { silent: true }
     );
 
@@ -119,8 +136,11 @@ export async function spawnWindow(
   command: string
 ): Promise<string | null> {
   try {
+    const weztermCmd = await getWezTermCmd();
+    if (!weztermCmd) return null;
+
     const result = await runCommand(
-      `wezterm cli spawn --new-window --cwd "${cwd}" -- ${command}`,
+      `"${weztermCmd}" cli spawn --new-window --cwd "${cwd}" -- ${command}`,
       { silent: true }
     );
 
@@ -140,11 +160,14 @@ export async function splitPane(
   paneId?: string
 ): Promise<string | null> {
   try {
+    const weztermCmd = await getWezTermCmd();
+    if (!weztermCmd) return null;
+
     const splitFlag = direction === 'horizontal' ? '--horizontal' : '--bottom';
     const paneFlag = paneId ? `--pane-id ${paneId}` : '';
 
     const result = await runCommand(
-      `wezterm cli split-pane ${splitFlag} ${paneFlag} --cwd "${cwd}" -- ${command}`,
+      `"${weztermCmd}" cli split-pane ${splitFlag} ${paneFlag} --cwd "${cwd}" -- ${command}`,
       { silent: true }
     );
 
@@ -162,8 +185,11 @@ export async function setTabTitle(
   title: string
 ): Promise<boolean> {
   try {
+    const weztermCmd = await getWezTermCmd();
+    if (!weztermCmd) return false;
+
     const result = await runCommand(
-      `wezterm cli set-tab-title --pane-id ${paneId} "${title}"`,
+      `"${weztermCmd}" cli set-tab-title --pane-id ${paneId} "${title}"`,
       { silent: true }
     );
 
@@ -180,8 +206,11 @@ export async function listPanes(): Promise<
   Array<{ pane_id: string; tab_id: string; window_id: string; title: string }>
 > {
   try {
+    const weztermCmd = await getWezTermCmd();
+    if (!weztermCmd) return [];
+
     const result = await runCommand(
-      'wezterm cli list --format json',
+      `"${weztermCmd}" cli list --format json`,
       { silent: true }
     );
 

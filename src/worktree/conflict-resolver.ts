@@ -2,9 +2,19 @@
  * 冲突检测与解决
  */
 
-import { runCommand } from '../utils/shell.js';
+import { runCommand, getGitPath } from '../utils/shell.js';
 import { abortMerge as gitAbortMerge } from '../utils/git.js';
 import { logger } from '../utils/logger.js';
+
+// 缓存 git 路径
+let cachedGitPath: string | null = null;
+
+async function getGitCmd(): Promise<string> {
+  if (cachedGitPath === null) {
+    cachedGitPath = await getGitPath();
+  }
+  return cachedGitPath;
+}
 
 export interface ConflictInfo {
   file: string;
@@ -23,8 +33,9 @@ export interface ConflictResolution {
  * 检测当前是否有合并冲突
  */
 export async function hasConflicts(cwd: string): Promise<boolean> {
+  const gitCmd = await getGitCmd();
   const result = await runCommand(
-    'git diff --name-only --diff-filter=U',
+    `"${gitCmd}" diff --name-only --diff-filter=U`,
     { cwd, silent: true }
   );
   return result.stdout.trim().length > 0;
@@ -34,8 +45,9 @@ export async function hasConflicts(cwd: string): Promise<boolean> {
  * 获取冲突文件列表
  */
 export async function getConflictFiles(cwd: string): Promise<string[]> {
+  const gitCmd = await getGitCmd();
   const result = await runCommand(
-    'git diff --name-only --diff-filter=U',
+    `"${gitCmd}" diff --name-only --diff-filter=U`,
     { cwd, silent: true }
   );
 
@@ -53,7 +65,8 @@ export async function analyzeConflict(
   file: string,
   cwd: string
 ): Promise<ConflictInfo> {
-  const result = await runCommand(`git show :1:"${file}"`, {
+  const gitCmd = await getGitCmd();
+  const result = await runCommand(`"${gitCmd}" show :1:"${file}"`, {
     cwd,
     silent: true,
   });
@@ -83,8 +96,9 @@ export async function resolveConflict(
   cwd: string
 ): Promise<ConflictResolution> {
   try {
-    await runCommand(`git checkout --${strategy} "${file}"`, { cwd });
-    await runCommand(`git add "${file}"`, { cwd });
+    const gitCmd = await getGitCmd();
+    await runCommand(`"${gitCmd}" checkout --${strategy} "${file}"`, { cwd });
+    await runCommand(`"${gitCmd}" add "${file}"`, { cwd });
 
     logger.debug(`Resolved conflict in ${file} using ${strategy}`);
 
@@ -151,7 +165,8 @@ export async function completeMerge(
       return false;
     }
 
-    await runCommand(`git commit -m "${message}"`, { cwd });
+    const gitCmd = await getGitCmd();
+    await runCommand(`"${gitCmd}" commit -m "${message}"`, { cwd });
     logger.success('Merge completed');
     return true;
   } catch (error) {
@@ -169,9 +184,10 @@ export async function predictConflicts(
   cwd: string
 ): Promise<string[]> {
   try {
+    const gitCmd = await getGitCmd();
     // 使用 git merge-tree 检查潜在冲突
     const result = await runCommand(
-      `git merge-tree $(git merge-base ${sourceBranch} ${targetBranch}) ${sourceBranch} ${targetBranch}`,
+      `"${gitCmd}" merge-tree $("${gitCmd}" merge-base ${sourceBranch} ${targetBranch}) ${sourceBranch} ${targetBranch}`,
       { cwd, silent: true }
     );
 

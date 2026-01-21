@@ -3,18 +3,32 @@
  */
 
 import path from 'path';
-import { runCommand, ShellOptions } from './shell.js';
+import { runCommand, ShellOptions, getGitPath } from './shell.js';
 import { logger } from './logger.js';
 
 export interface GitOptions extends ShellOptions {
   cwd?: string;
 }
 
+// 缓存 git 路径
+let cachedGitPath: string | null = null;
+
+/**
+ * 获取 git 完整路径（带缓存）
+ */
+async function getGitCmd(): Promise<string> {
+  if (cachedGitPath === null) {
+    cachedGitPath = await getGitPath();
+  }
+  return cachedGitPath;
+}
+
 /**
  * 执行 git 命令
  */
 async function git(args: string, options: GitOptions = {}): Promise<string> {
-  const result = await runCommand(`git ${args}`, options);
+  const gitCmd = await getGitCmd();
+  const result = await runCommand(`"${gitCmd}" ${args}`, options);
   if (!result.success) {
     throw new Error(`Git error: ${result.stderr || result.stdout}`);
   }
@@ -81,8 +95,12 @@ export async function isGitRepo(cwd?: string): Promise<boolean> {
  * 检查是否有未提交的更改
  */
 export async function hasUncommittedChanges(options: GitOptions = {}): Promise<boolean> {
-  const result = await runCommand('git status --porcelain', { ...options, silent: true });
-  return result.stdout.length > 0;
+  try {
+    const output = await git('status --porcelain', { ...options, silent: true });
+    return output.length > 0;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -161,15 +179,19 @@ export async function mergeBranch(
     return { success: true };
   } catch (error) {
     // 检查是否有冲突
-    const result = await runCommand('git diff --name-only --diff-filter=U', {
-      ...options,
-      silent: true,
-    });
-    if (result.stdout) {
-      return {
-        success: false,
-        conflicts: result.stdout.split('\n').filter(Boolean),
-      };
+    try {
+      const output = await git('diff --name-only --diff-filter=U', {
+        ...options,
+        silent: true,
+      });
+      if (output) {
+        return {
+          success: false,
+          conflicts: output.split('\n').filter(Boolean),
+        };
+      }
+    } catch {
+      // 忽略错误
     }
     throw error;
   }
@@ -391,6 +413,7 @@ export async function isInWorktree(options: GitOptions = {}): Promise<boolean> {
 /**
  * ccw-parallel 在 worktree 中创建的临时文件列表
  * 这些文件在提交时应该被排除
+ * 注意：_run_agent.bat 已废弃，保留用于清理旧版本会话
  */
 export const TEMP_FILES = ['TASK_PROMPT.md', '_run_agent.bat'];
 

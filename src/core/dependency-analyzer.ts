@@ -105,14 +105,10 @@ export function topologicalSort(graph: DependencyGraph): TopologicalOrder | null
   const levels = new Map<string, number>();
 
   // 计算入度
+  // 入度 = 该任务依赖的任务数量（需要等待多少个任务完成）
   for (const node of graph.nodes) {
-    inDegree.set(node, 0);
-  }
-
-  for (const [_node, deps] of graph.edges) {
-    for (const dep of deps) {
-      inDegree.set(dep, (inDegree.get(dep) || 0) + 1);
-    }
+    const deps = graph.edges.get(node) || [];
+    inDegree.set(node, deps.length);
   }
 
   // BFS 拓扑排序

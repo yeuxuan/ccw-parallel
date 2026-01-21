@@ -4,7 +4,7 @@
 
 import path from 'path';
 import fs from 'fs/promises';
-import { runCommand } from '../utils/shell.js';
+import { runCommand, getGitPath } from '../utils/shell.js';
 import { logger } from '../utils/logger.js';
 import type { TaskInput } from './task-planner.js';
 import type { TaskType } from '../types/index.js';
@@ -178,8 +178,9 @@ export async function analyzeFileCooccurrence(
 
   try {
     // 获取最近 100 次提交涉及的文件
+    const gitCmd = await getGitPath();
     const result = await runCommand(
-      'git log --pretty=format: --name-only -100',
+      `"${gitCmd}" log --pretty=format: --name-only -100`,
       { cwd: projectRoot, silent: true }
     );
 

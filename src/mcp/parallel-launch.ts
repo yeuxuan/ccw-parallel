@@ -76,10 +76,27 @@ export const parallelLaunchToolDefinition: MCPToolDefinition = {
 };
 
 export async function parallelLaunch(input: ParallelLaunchInput): Promise<ParallelLaunchOutput> {
-  const { tasks: inputTasks, project_root, self_task_id, agent_config, mode = 'coordinator' } = input;
+  const { tasks: rawTasks, project_root, self_task_id, agent_config, mode = 'coordinator' } = input;
 
   logger.setContext({ component: 'parallel-launch' });
   logger.time('parallel-launch-total');
+
+  // 解析 tasks 参数（可能是 JSON 字符串或已解析的数组）
+  let inputTasks: TaskDefinition[];
+  if (typeof rawTasks === 'string') {
+    try {
+      inputTasks = JSON.parse(rawTasks);
+      logger.debug('Parsed tasks from JSON string');
+    } catch (e) {
+      logger.error('Failed to parse tasks JSON string', { error: e });
+      throw new Error('Invalid tasks format: expected JSON array');
+    }
+  } else if (Array.isArray(rawTasks)) {
+    inputTasks = rawTasks;
+  } else {
+    throw new Error('Invalid tasks format: expected array or JSON string');
+  }
+
   logger.debug('parallelLaunch called', {
     taskCount: inputTasks?.length || 0,
     projectRoot: project_root,

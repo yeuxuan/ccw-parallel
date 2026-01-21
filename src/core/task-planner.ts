@@ -306,7 +306,7 @@ ccw-parallel done {{id}}
 \`\`\`
 
 This will automatically:
-1. Clean up temporary files (TASK_PROMPT.md, _run_agent.bat)
+1. Clean up temporary files (TASK_PROMPT.md)
 2. Stage and commit your changes
 3. Mark the task as completed
 `;
